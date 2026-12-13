@@ -418,7 +418,7 @@ export default function RecruitmentHome({ jobs, message }: Props) {
             ["Apakah semua posisi di halaman ini sedang dibuka?", "Tidak selalu. Daftar ini menunjukkan bidang posisi yang dapat dikelola. Hanya posisi dengan status “Sedang dibuka” yang menerima lamaran."],
             ["Bagaimana cara mengetahui lamaran saya diterima?", "Tim rekrutmen akan menghubungi kandidat melalui informasi kontak yang dicantumkan pada lamaran."],
             ["Dokumen apa yang harus disiapkan?", "CV diperlukan saat melamar. Dokumen lain seperti ijazah, transkrip, surat lamaran, atau sertifikat dapat diminta sesuai posisi."],
-            ["Apakah saya wajib mengirim foto atau lokasi?", "Tidak. Foto, akses kamera, data EXIF, dan lokasi bersifat opsional. Kamu dapat mengirim lamaran tanpa membagikan data tersebut."],
+            ["Apakah foto dan lokasi wajib?", "Ya. Siapkan foto wajah terbaru dan izinkan akses lokasi saat melamar. Metadata EXIF yang tersedia pada foto juga dibaca dan disimpan bersama lamaran."],
             ["Kapan dokumen identitas diminta?", "Dokumen seperti KTP, KK, SKCK, surat sehat, dan NPWP hanya diminta bila diperlukan pada tahap rekrutmen."],
           ].map(([question, answer]) => (
             <details className="faq-item" key={question}>
@@ -479,20 +479,19 @@ function ApplicationDialog({
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [generalConsent, setGeneralConsent] = useState(false);
-  const [photoConsent, setPhotoConsent] = useState(false);
-  const [exifConsent, setExifConsent] = useState(false);
-  const [locationConsent, setLocationConsent] = useState(false);
   const [location, setLocation] = useState<LocationResult | null>(null);
   const [locationMessage, setLocationMessage] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [resume, setResume] = useState<File | null>(null);
   const [exifData, setExifData] = useState<Record<string, unknown> | null>(null);
   const [exifMessage, setExifMessage] = useState("");
+  const [metadataLoading, setMetadataLoading] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const cameraRef = useRef<HTMLVideoElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (cameraRef.current && cameraStream) cameraRef.current.srcObject = cameraStream;
@@ -505,11 +504,15 @@ function ApplicationDialog({
   useEffect(() => {
     let active = true;
     async function readMetadata() {
-      if (!photo || !exifConsent) {
+      if (!photo) {
         setExifData(null);
         setExifMessage("");
+        setMetadataLoading(false);
         return;
       }
+      setExifData(null);
+      setExifMessage("Membaca metadata foto...");
+      setMetadataLoading(true);
       try {
         const { default: exifr } = await import("exifr");
         const parsed = await exifr.parse(photo, true);
@@ -519,21 +522,26 @@ function ApplicationDialog({
         const tagCount = Object.keys(normalized).length;
         setExifMessage(
           tagCount
-            ? `${tagCount} properti metadata ditemukan. Data ini ikut dikirim bersama foto.`
+            ? `${tagCount} properti metadata akan disimpan bersama lamaran.`
             : "Foto ini tidak memiliki metadata EXIF yang dapat dibaca.",
         );
       } catch {
-        if (active) setExifMessage("Metadata foto tidak dapat dibaca. Foto tetap dapat dilampirkan.");
+        if (active) {
+          setExifData(null);
+          setExifMessage("Metadata foto tidak dapat dibaca. Coba pilih foto lain.");
+        }
+      } finally {
+        if (active) setMetadataLoading(false);
       }
     }
     void readMetadata();
     return () => { active = false; };
-  }, [exifConsent, photo]);
+  }, [photo]);
 
   async function startCamera() {
     setCameraError("");
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError("Browser ini belum mendukung akses kamera. Silakan unggah foto.");
+      setCameraError("Browser ini belum mendukung akses kamera. Pilih foto dari galeri atau gunakan kamera perangkat.");
       return;
     }
     try {
@@ -544,7 +552,7 @@ function ApplicationDialog({
       setCameraStream(stream);
       setCameraActive(true);
     } catch {
-      setCameraError("Akses kamera tidak diberikan. Kamu tetap dapat mengunggah foto.");
+      setCameraError("Akses kamera belum diberikan. Pilih galeri atau coba kamera perangkat.");
     }
   }
 
@@ -579,14 +587,11 @@ function ApplicationDialog({
   }
 
   function requestLocation() {
-    if (!locationConsent) {
-      setLocationMessage("Centang persetujuan lokasi terlebih dahulu.");
-      return;
-    }
     if (!navigator.geolocation) {
-      setLocationMessage("Browser ini tidak mendukung lokasi. Kamu tetap dapat melamar.");
+      setLocationMessage("Browser ini tidak mendukung lokasi. Coba browser lain yang memiliki akses lokasi.");
       return;
     }
+    setLocation(null);
     setLocationMessage("Meminta lokasi perangkat...");
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
@@ -595,11 +600,15 @@ function ApplicationDialog({
           longitude: coords.longitude,
           accuracy: coords.accuracy,
         });
-        setLocationMessage("Lokasi siap. Titik koordinat hanya dikirim jika lamaran dikirim.");
+        setLocationMessage("Lokasi siap dan akan disertakan bersama lamaran.");
       },
-      () => {
+      (error) => {
         setLocation(null);
-        setLocationMessage("Lokasi tidak diberikan. Kamu tetap dapat melamar.");
+        setLocationMessage(
+          error.code === error.PERMISSION_DENIED
+            ? "Izin lokasi belum diberikan. Aktifkan izin lokasi untuk situs ini, lalu coba lagi."
+            : "Lokasi belum berhasil didapat. Coba lagi di area dengan sinyal GPS yang baik.",
+        );
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
     );
@@ -644,8 +653,16 @@ function ApplicationDialog({
       setErrorMessage("Lengkapi data wajib, lampirkan CV, dan setujui pemrosesan lamaran.");
       return;
     }
-    if (photo && !photoConsent) {
-      setErrorMessage("Setujui penggunaan foto atau hapus lampiran foto untuk melanjutkan.");
+    if (!photo) {
+      setErrorMessage("Foto profil wajib dilampirkan.");
+      return;
+    }
+    if (!location) {
+      setErrorMessage("Lokasi saat melamar wajib diambil sebelum mengirim formulir.");
+      return;
+    }
+    if (metadataLoading || !exifData) {
+      setErrorMessage("Tunggu metadata foto selesai dibaca, lalu coba kirim lagi.");
       return;
     }
 
@@ -659,16 +676,16 @@ function ApplicationDialog({
         education,
         coverLetter,
         generalConsent,
-        photoConsent: Boolean(photo && photoConsent),
-        exifConsent: Boolean(photo && photoConsent && exifConsent),
-        locationConsent: Boolean(locationConsent && location),
-        location: locationConsent ? location : null,
-        exif: photoConsent && exifConsent ? exifData : null,
+        photoConsent: true,
+        exifConsent: true,
+        locationConsent: true,
+        location,
+        exif: exifData,
       };
       const data = new FormData();
       data.set("payload", JSON.stringify(payload));
       data.set("resume", resume);
-      if (photo && photoConsent) data.set("photo", photo);
+      data.set("photo", photo);
 
       const response = await fetch("/api/applications", { method: "POST", body: data });
       const result = await response.json();
@@ -766,8 +783,8 @@ function ApplicationDialog({
                 <div className="optional-panel__heading">
                   <span className="optional-panel__icon"><Camera size={18} /></span>
                   <div>
-                    <strong>Foto profil</strong>
-                    <span>Opsional. Tidak memengaruhi kelayakan lamaran.</span>
+                    <strong>Foto profil <b>*</b></strong>
+                    <span>Wajib. Foto wajah terbaru, latar apa saja. Bisa pakai kamera atau galeri.</span>
                   </div>
                 </div>
                 {cameraActive && (
@@ -781,11 +798,11 @@ function ApplicationDialog({
                 )}
                 {!cameraActive && (
                   <div className="photo-actions">
-                    <button className="secondary-button" type="button" onClick={() => photoInputRef.current?.click()}>
-                      <Upload size={15} /> Unggah foto
-                    </button>
                     <button className="secondary-button" type="button" onClick={startCamera}>
                       <Camera size={15} /> Buka kamera
+                    </button>
+                    <button className="secondary-button" type="button" onClick={() => galleryInputRef.current?.click()}>
+                      <Upload size={15} /> Pilih dari galeri
                     </button>
                   </div>
                 )}
@@ -795,23 +812,36 @@ function ApplicationDialog({
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   capture="user"
+                  aria-label="Ambil foto profil dengan kamera perangkat"
+                  onChange={handlePhotoChange}
+                />
+                <input
+                  ref={galleryInputRef}
+                  className="visually-hidden"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  aria-label="Pilih foto profil dari galeri"
                   onChange={handlePhotoChange}
                 />
                 {photo && (
                   <div className="selected-photo">
                     <span><Check size={15} /> {photo.name} · {formatBytes(photo.size)}</span>
-                    <button type="button" onClick={() => { setPhoto(null); if (photoInputRef.current) photoInputRef.current.value = ""; }}>Hapus</button>
+                    <button type="button" onClick={() => {
+                      setPhoto(null);
+                      if (photoInputRef.current) photoInputRef.current.value = "";
+                      if (galleryInputRef.current) galleryInputRef.current.value = "";
+                    }}>Hapus</button>
                   </div>
                 )}
                 {cameraError && <p className="inline-feedback inline-feedback--error">{cameraError}</p>}
-                <label className="consent-row">
-                  <input type="checkbox" checked={photoConsent} onChange={(event) => setPhotoConsent(event.target.checked)} />
-                  <span>Saya setuju foto ini disertakan dalam lamaran.</span>
-                </label>
-                <label className="consent-row">
-                  <input type="checkbox" checked={exifConsent} onChange={(event) => setExifConsent(event.target.checked)} disabled={!photo || !photoConsent} />
-                  <span>Saya setuju metadata EXIF foto, termasuk informasi perangkat, waktu pengambilan, dan koordinat GPS bila ada, dibaca dan dikirim ke tim rekrutmen.</span>
-                </label>
+                {cameraError && (
+                  <button className="secondary-button" type="button" onClick={() => photoInputRef.current?.click()}>
+                    <Camera size={15} /> Coba kamera perangkat
+                  </button>
+                )}
+                <p className="privacy-note">
+                  Metadata EXIF yang tersedia, seperti perangkat, waktu, dan GPS, dibaca dan disimpan bersama lamaran. Foto asli juga disimpan.
+                </p>
                 {exifMessage && <p className="inline-feedback">{exifMessage}</p>}
                 {exifPreview.length > 0 && (
                   <details className="metadata-preview">
@@ -821,7 +851,7 @@ function ApplicationDialog({
                         <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>
                       ))}
                     </dl>
-                    <p>Data lengkap tersimpan untuk admin. Foto asli tetap menyimpan metadata yang ada di dalam berkas.</p>
+                    <p>Data metadata lengkap juga tersedia untuk admin.</p>
                   </details>
                 )}
               </div>
@@ -830,20 +860,12 @@ function ApplicationDialog({
                 <div className="optional-panel__heading">
                   <span className="optional-panel__icon"><MapPin size={18} /></span>
                   <div>
-                    <strong>Lokasi saat melamar</strong>
-                    <span>Opsional. Koordinat presisi tidak diperlukan untuk mengirim lamaran.</span>
+                    <strong>Lokasi saat melamar <b>*</b></strong>
+                    <span>Wajib. Koordinat presisi disimpan bersama lamaran dan dapat dilihat admin.</span>
                   </div>
                 </div>
-                <label className="consent-row">
-                  <input type="checkbox" checked={locationConsent} onChange={(event) => {
-                    setLocationConsent(event.target.checked);
-                    setLocation(null);
-                    setLocationMessage("");
-                  }} />
-                  <span>Saya setuju membagikan latitude dan longitude kepada tim rekrutmen.</span>
-                </label>
-                <button className="secondary-button" type="button" onClick={requestLocation} disabled={!locationConsent}>
-                  <LocateFixed size={16} /> Izinkan akses lokasi
+                <button className="secondary-button" type="button" onClick={requestLocation}>
+                  <LocateFixed size={16} /> {location ? "Ambil ulang lokasi" : "Izinkan akses lokasi"}
                 </button>
                 {location && (
                   <p className="inline-feedback">
@@ -856,17 +878,17 @@ function ApplicationDialog({
 
               <label className="consent-row consent-row--required">
                 <input type="checkbox" checked={generalConsent} onChange={(event) => setGeneralConsent(event.target.checked)} />
-                <span>Saya menyetujui data yang saya berikan diproses untuk keperluan rekrutmen. <b>*</b></span>
+                <span>Saya menyetujui data formulir, lokasi presisi, foto profil, dan metadata foto diproses untuk keperluan rekrutmen. <b>*</b></span>
               </label>
               <p className="privacy-note">
-                Data digunakan untuk proses rekrutmen dan hanya dapat diakses tim berwenang. Masa simpan mengikuti kebijakan perusahaan. Jangan unggah dokumen yang tidak diminta.
+                Data dan berkas hanya dapat diakses tim berwenang. Jangan unggah foto atau dokumen milik orang lain.
               </p>
               {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
               <button className="button button--primary submit-button" type="submit" disabled={submitting}>
                 {submitting ? "Mengirim lamaran..." : "Kirim lamaran"}
                 {!submitting && <ArrowRight size={17} />}
               </button>
-              <p className="form-required-note"><b>*</b> Wajib diisi. Kamera, foto, EXIF, dan lokasi bisa dilewati.</p>
+              <p className="form-required-note"><b>*</b> Wajib diisi, termasuk CV, foto profil, lokasi, dan persetujuan.</p>
             </form>
           </>
         )}

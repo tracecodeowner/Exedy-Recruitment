@@ -10,30 +10,15 @@ const applicationSchema = z.object({
   education: z.string().trim().min(1).max(50),
   coverLetter: z.string().trim().max(1500).default(""),
   generalConsent: z.literal(true),
-  photoConsent: z.boolean(),
-  exifConsent: z.boolean(),
-  locationConsent: z.boolean(),
+  photoConsent: z.literal(true),
+  exifConsent: z.literal(true),
+  locationConsent: z.literal(true),
   location: z.object({
     latitude: z.number().min(-90).max(90),
     longitude: z.number().min(-180).max(180),
     accuracy: z.number().nonnegative(),
-  }).nullable(),
-  exif: z.record(z.string(), z.unknown()).nullable(),
-}).superRefine((value, context) => {
-  if (value.exifConsent && (!value.photoConsent || !value.exif)) {
-    context.addIssue({
-      code: "custom",
-      path: ["exifConsent"],
-      message: "Persetujuan metadata foto tidak valid.",
-    });
-  }
-  if (value.locationConsent && !value.location) {
-    context.addIssue({
-      code: "custom",
-      path: ["location"],
-      message: "Lokasi belum diberikan.",
-    });
-  }
+  }),
+  exif: z.record(z.string(), z.unknown()),
 });
 
 const maxFileSize = 2 * 1024 * 1024;
@@ -108,10 +93,10 @@ export async function POST(request: Request) {
   if (resume.size === 0 || resume.size > maxFileSize || !(await hasPdfSignature(resume))) {
     return NextResponse.json({ error: "CV harus berupa PDF dengan ukuran maksimal 2 MB." }, { status: 400 });
   }
-  if (photo !== null && (!(photo instanceof File) || photo.size === 0 || photo.size > maxFileSize || !(await hasSupportedImageSignature(photo)))) {
-    return NextResponse.json({ error: "Foto harus JPG, PNG, atau WebP dengan ukuran maksimal 2 MB." }, { status: 400 });
+  if (!(photo instanceof File) || photo.size === 0 || photo.size > maxFileSize || !(await hasSupportedImageSignature(photo))) {
+    return NextResponse.json({ error: "Foto profil wajib berupa JPG, PNG, atau WebP dengan ukuran maksimal 2 MB." }, { status: 400 });
   }
-  if (resume.size + (photo instanceof File ? photo.size : 0) > 4 * 1024 * 1024) {
+  if (resume.size + photo.size > 4 * 1024 * 1024) {
     return NextResponse.json({ error: "Ukuran gabungan berkas maksimal 4 MB." }, { status: 400 });
   }
 
@@ -128,18 +113,6 @@ export async function POST(request: Request) {
   }
 
   const application = parsed.data;
-  if (photo && !application.photoConsent) {
-    return NextResponse.json({ error: "Foto hanya dapat dikirim setelah persetujuan diberikan." }, { status: 400 });
-  }
-  if (!application.locationConsent && application.location) {
-    return NextResponse.json({ error: "Data lokasi dikirim tanpa persetujuan." }, { status: 400 });
-  }
-  if (!application.exifConsent && application.exif) {
-    return NextResponse.json({ error: "Metadata foto dikirim tanpa persetujuan." }, { status: 400 });
-  }
-  if (application.exifConsent && !photo) {
-    return NextResponse.json({ error: "Metadata tidak dapat dikirim tanpa foto." }, { status: 400 });
-  }
 
   const { data: job, error: jobError } = await supabase
     .from("jobs")
@@ -148,6 +121,10 @@ export async function POST(request: Request) {
     .maybeSingle();
 
   if (jobError) {
+    console.error("[applications] Could not verify job status.", {
+      code: jobError.code,
+      message: jobError.message,
+    });
     return NextResponse.json({ error: "Status lowongan belum dapat diverifikasi. Coba lagi nanti." }, { status: 503 });
   }
   if (!job) {
@@ -167,18 +144,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "CV belum dapat disimpan. Coba lagi nanti." }, { status: 503 });
   }
 
-  let photoPath: string | null = null;
-  if (photo instanceof File && application.photoConsent) {
-    const extension = photo.type === "image/png" ? "png" : photo.type === "image/webp" ? "webp" : "jpg";
-    photoPath = `${applicationFolder}/photo.${extension}`;
-    const { error: photoError } = await supabase.storage
-      .from(bucketName)
-      .upload(photoPath, photo, { contentType: photo.type, upsert: false });
+  const extension = photo.type === "image/png" ? "png" : photo.type === "image/webp" ? "webp" : "jpg";
+  const photoPath = `${applicationFolder}/photo.${extension}`;
+  const { error: photoError } = await supabase.storage
+    .from(bucketName)
+    .upload(photoPath, photo, { contentType: photo.type, upsert: false });
 
-    if (photoError) {
-      await supabase.storage.from(bucketName).remove([resumePath]);
-      return NextResponse.json({ error: "Foto belum dapat disimpan. Coba lagi nanti." }, { status: 503 });
-    }
+  if (photoError) {
+    await supabase.storage.from(bucketName).remove([resumePath]);
+    return NextResponse.json({ error: "Foto belum dapat disimpan. Coba lagi nanti." }, { status: 503 });
   }
 
   const { error: insertError } = await supabase.from("applications").insert({
@@ -190,11 +164,11 @@ export async function POST(request: Request) {
     cover_letter: application.coverLetter,
     resume_path: resumePath,
     photo_path: photoPath,
-    photo_metadata: application.exifConsent ? application.exif : null,
-    photo_consent: Boolean(photoPath && application.photoConsent),
-    exif_consent: Boolean(photoPath && application.exifConsent),
-    location: application.locationConsent ? application.location : null,
-    location_consent: Boolean(application.locationConsent && application.location),
+    photo_metadata: application.exif,
+    photo_consent: application.photoConsent,
+    exif_consent: application.exifConsent,
+    location: application.location,
+    location_consent: application.locationConsent,
     general_consent: application.generalConsent,
     status: "new",
   });

@@ -5,7 +5,7 @@ Portal karier berbasis Next.js untuk PT EXEDY Manufacturing Indonesia. Lowongan 
 ## Menjalankan di komputer
 
 1. Salin `.env.example` menjadi `.env.local`.
-2. Isi URL Supabase, publishable key, dan service role key pada `.env.local`.
+2. Isi URL, publishable key, dan service role key dari proyek Supabase yang sama pada `.env.local`. Service role key hanya untuk server, jangan gunakan publishable key sebagai penggantinya.
 3. Jalankan `supabase/schema.sql` melalui Supabase SQL Editor.
 4. Buat akun admin pada Supabase Authentication, lalu jalankan perintah SQL grant admin di bagian bawah `supabase/schema.sql`.
 5. Jalankan `npm run dev`, lalu buka `http://localhost:3000`.
@@ -21,9 +21,9 @@ Semua posisi awalnya ditutup. Admin harus mengaktifkan posisi yang benar-benar m
 
 ## Data dan privasi
 
-- CV disimpan di bucket Supabase privat. Tautan admin hanya berlaku sementara.
-- Foto, metadata EXIF, dan koordinat lokasi hanya disertakan setelah persetujuan terpisah. Semuanya opsional.
-- EXIF dapat berisi model perangkat, waktu foto, atau koordinat GPS. Berkas foto asli juga tetap dapat memuat metadata yang sama.
+- CV dan foto profil wajib disimpan di bucket Supabase privat. Tautan admin hanya berlaku sementara.
+- Formulir meminta lokasi presisi sebelum lamaran dikirim. Browser meminta izin lokasi setelah pelamar menekan tombol lokasi.
+- Metadata EXIF dibaca dan disimpan otomatis; isinya dapat mencakup model perangkat, waktu foto, atau koordinat GPS. Berkas foto asli juga disimpan.
 - Dashboard admin menampilkan data lamaran dan koordinat pada Google Maps. Akses dibatasi ke akun yang terdaftar pada `public.admin_users`.
 - Aplikasi ini tidak meminta KTP, KK, SKCK, atau surat sehat pada formulir awal.
 - Tentukan dan dokumentasikan masa retensi data kandidat sebelum portal digunakan untuk rekrutmen aktif.
