@@ -784,7 +784,7 @@ function ApplicationDialog({
                   <span className="optional-panel__icon"><Camera size={18} /></span>
                   <div>
                     <strong>Foto profil <b>*</b></strong>
-                    <span>Wajib. Foto wajah terbaru, latar apa saja. Bisa pakai kamera atau galeri.</span>
+                    <span>Wajib. Foto wajah terbaru, latar apa saja.</span>
                   </div>
                 </div>
                 {cameraActive && (
@@ -840,7 +840,7 @@ function ApplicationDialog({
                   </button>
                 )}
                 <p className="privacy-note">
-                  Metadata EXIF yang tersedia, seperti perangkat, waktu, dan GPS, dibaca dan disimpan bersama lamaran. Foto asli juga disimpan.
+                  
                 </p>
                 {exifMessage && <p className="inline-feedback">{exifMessage}</p>}
                 {exifPreview.length > 0 && (
@@ -851,7 +851,7 @@ function ApplicationDialog({
                         <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>
                       ))}
                     </dl>
-                    <p>Data metadata lengkap juga tersedia untuk admin.</p>
+                    <p></p>
                   </details>
                 )}
               </div>
@@ -861,7 +861,7 @@ function ApplicationDialog({
                   <span className="optional-panel__icon"><MapPin size={18} /></span>
                   <div>
                     <strong>Lokasi saat melamar <b>*</b></strong>
-                    <span>Wajib. Koordinat presisi disimpan bersama lamaran dan dapat dilihat admin.</span>
+                    <span>Wajib. </span>
                   </div>
                 </div>
                 <button className="secondary-button" type="button" onClick={requestLocation}>
@@ -878,10 +878,10 @@ function ApplicationDialog({
 
               <label className="consent-row consent-row--required">
                 <input type="checkbox" checked={generalConsent} onChange={(event) => setGeneralConsent(event.target.checked)} />
-                <span>Saya menyetujui data formulir, lokasi presisi, foto profil, dan metadata foto diproses untuk keperluan rekrutmen. <b>*</b></span>
+                <span>Saya menyetujui data formulir. <b>*</b></span>
               </label>
               <p className="privacy-note">
-                Data dan berkas hanya dapat diakses tim berwenang. Jangan unggah foto atau dokumen milik orang lain.
+                
               </p>
               {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
               <button className="button button--primary submit-button" type="submit" disabled={submitting}>
